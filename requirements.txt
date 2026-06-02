@@ -1,0 +1,55 @@
+# Core web framework
+fastapi==0.111.0
+uvicorn[standard]==0.30.0
+python-multipart==0.0.9
+aiofiles==23.2.1
+
+
+# Database
+sqlalchemy==2.0.30
+alembic==1.13.1
+
+# Config
+pydantic-settings==2.3.0
+python-dotenv==1.0.1
+
+# ML / inference
+# torch, torchvision — install separately via PyTorch index (see install.sh)
+accelerate==0.31.0
+transformers==4.42.0
+diffusers==0.29.0
+
+# Image processing
+Pillow==10.3.0
+rembg[gpu]==2.0.57
+
+# 3D / mesh
+trimesh==4.3.2
+open3d==0.18.0
+pyrender==0.1.45
+xatlas
+pyvista
+pymeshfix
+igraph
+
+# TRELLIS specific
+easydict
+imageio
+imageio-ffmpeg
+tqdm
+opencv-python-headless
+utils3d @ git+https://github.com/EasternJournalist/utils3d.git@9a4eb15e4021b67b12c460c7057d642626897ec8
+
+# Numerics
+numpy==1.26.4
+scipy==1.13.0
+
+# System
+psutil==5.9.8
+
+# CUDA extensions — compiled from source (see install.sh):
+# nvdiffrast      -> git+https://github.com/NVlabs/nvdiffrast.git
+# diff-gaussian-rasterization -> git+https://github.com/graphdeco-inria/diff-gaussian-rasterization.git
+# spconv          -> spconv-cu126 + cumm-cu126 + nvidia-cuda-runtime-cu12 (cross-compatible: RTX 4000 & 5000 series)
+# xformers        -> xformers==0.0.35 (PyTorch cu128 index)
+# TRELLIS         -> git+https://github.com/microsoft/TRELLIS.git
