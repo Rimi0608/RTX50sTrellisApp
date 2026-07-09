@@ -7,6 +7,24 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+_root = Path(__file__).resolve().parent.parent
+for _sub in ["trellis_src", "kaolin"]:
+    _p = str(_root / _sub)
+    if _p not in sys.path and (_root / _sub).exists():
+        sys.path.insert(0, _p)
+while "" in sys.path:
+    sys.path.remove("")
+while str(_root) in sys.path:
+    sys.path.remove(str(_root))
+sys.path.append(str(_root))
+
+import os
+_cache_root = _root / "model_cache"
+os.environ.setdefault("HF_HOME", str(_cache_root / "huggingface"))
+os.environ.setdefault("HF_HUB_CACHE", str(_cache_root / "huggingface" / "hub"))
+os.environ.setdefault("TORCH_HOME", str(_cache_root / "torch"))
+os.environ.setdefault("U2NET_HOME", str(_cache_root / "u2net"))
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles

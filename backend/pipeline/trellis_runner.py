@@ -36,7 +36,7 @@ class TrellisRunner:
     # -- Model loading ---------------------------------------------------------
 
     def _load_models(self) -> None:
-        if self._loaded:
+        if self._loaded and self._pipeline is not None:
             return
         import os
         from pathlib import Path
@@ -67,8 +67,8 @@ class TrellisRunner:
             os.environ['ATTN_BACKEND'] = 'xformers'
         else:
             os.environ['ATTN_BACKEND'] = 'sdpa'
-        # Force sparse attention to use sdpa since xformers does not support Blackwell GPUs yet
-        os.environ['SPARSE_ATTN_BACKEND'] = 'sdpa'
+        # Use xformers for sparse attention on Windows
+        os.environ['SPARSE_ATTN_BACKEND'] = 'xformers'
         
         # Disable xFormers for DINOv2 because it lacks RTX 5000 (compute capability 12.0) support
         os.environ['XFORMERS_DISABLED'] = '1'
@@ -76,25 +76,51 @@ class TrellisRunner:
         logger.info(f"Loading TRELLIS pipeline: {settings.trellis_model_id}")
         t0 = time.time()
 
+        import sys
+        _root = Path(__file__).resolve().parent.parent.parent
+        for _sub in ["trellis_src", "kaolin"]:
+            _p = str(_root / _sub)
+            if _p not in sys.path and (_root / _sub).exists():
+                sys.path.insert(0, _p)
+        while "" in sys.path:
+            sys.path.remove("")
+        while str(_root) in sys.path:
+            sys.path.remove(str(_root))
+        sys.path.append(str(_root))
+
         try:
             from trellis.pipelines import TrellisImageTo3DPipeline
         except ImportError as exc:
+            self._loaded = False
+            self._pipeline = None
             raise RuntimeError(
-                "TRELLIS not installed. Run: pip install -e /path/to/TRELLIS"
+                "TRELLIS not installed. Check that kaolin and trellis_src are present."
             ) from exc
 
-        self._pipeline = TrellisImageTo3DPipeline.from_pretrained(
-            settings.trellis_model_id,
-        )
+        try:
+            pipeline = TrellisImageTo3DPipeline.from_pretrained(
+                settings.trellis_model_id,
+            )
+            if pipeline is None:
+                raise RuntimeError(
+                    f"TrellisImageTo3DPipeline.from_pretrained({settings.trellis_model_id}) returned None."
+                )
 
-        # Move entire pipeline to CUDA for inference
-        if not torch.cuda.is_available():
-            raise RuntimeError("CUDA is required but not available. CPU execution is disabled to prevent system lockups.")
-        self._pipeline.cuda()
-        logger.info("TRELLIS pipeline moved to CUDA")
+            # Move entire pipeline to CUDA for inference
+            if not torch.cuda.is_available():
+                raise RuntimeError("CUDA is required but not available. CPU execution is disabled to prevent system lockups.")
+            logger.info("Moving TRELLIS pipeline models to CUDA VRAM (~15GB)...")
+            pipeline.cuda()
+            logger.info("TRELLIS pipeline moved to CUDA successfully")
 
-        self._loaded = True
-        logger.info(f"TRELLIS loaded in {time.time() - t0:.1f}s")
+            self._pipeline = pipeline
+            self._loaded = True
+            logger.info(f"TRELLIS loaded in {time.time() - t0:.1f}s")
+        except Exception as exc:
+            self._loaded = False
+            self._pipeline = None
+            logger.error(f"Failed to load TRELLIS pipeline: {exc}", exc_info=True)
+            raise
 
     # -- Public API ------------------------------------------------------------
 
@@ -109,6 +135,8 @@ class TrellisRunner:
         Returns dict with key 'outputs' containing decoded mesh/gaussian/rf.
         """
         self._load_models()
+        if self._pipeline is None:
+            raise RuntimeError("TRELLIS pipeline is None after _load_models(). Check logs for model loading errors.")
 
         progress_cb("loading_pipeline", 5, {})
 

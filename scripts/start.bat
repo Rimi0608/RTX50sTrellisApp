@@ -3,7 +3,7 @@ setlocal
 set SPARSE_ATTN_BACKEND=sdpa
 set ROOT=%~dp0..
 set VENV=%ROOT%\.venv
-set "PYTHONPATH=%ROOT%;%ROOT%\trellis_src;%ROOT%\kaolin"
+set "PYTHONPATH=%ROOT%\trellis_src;%ROOT%\kaolin;%ROOT%"
 
 set HF_HOME=%ROOT%\model_cache\huggingface
 set U2NET_HOME=%ROOT%\model_cache\u2net
@@ -13,6 +13,7 @@ set TORCH_HOME=%ROOT%\model_cache\torch
 set ATTN_BACKEND=xformers
 set SPARSE_ATTN_BACKEND=xformers
 
+if exist "%ROOT%\redis_bin\redis-server.exe" set PATH=%ROOT%\redis_bin;%PATH%
 if exist "%ROOT%\redis\redis-server.exe" set PATH=%ROOT%\redis;%PATH%
 
 :: Ensure MSVC C++ compiler (cl.exe) is in PATH for spconv/cumm compilation
