@@ -9,7 +9,7 @@ LOGS="$ROOT/logs"
 mkdir -p "$LOGS"
 
 source "$VENV/bin/activate"
-export PYTHONPATH="$ROOT"
+export PYTHONPATH="$ROOT:$ROOT/trellis_src:$ROOT/kaolin:$ROOT/spconv"
 
 echo "Starting Redis..."
 redis-server --daemonize yes \

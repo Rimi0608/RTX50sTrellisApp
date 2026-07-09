@@ -1,17 +1,41 @@
+# Python / Virtual Environment
 .venv/
 __pycache__/
 *.pyc
 *.pyo
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment / Config
 .env
+.env.*
+!.env.example
+
+# Database
 *.db
+*.db.*
+*.bak
+
+# Runtime Directories
 outputs/
 inputs/
 model_cache/
 logs/
+*.log
+
+# Dependencies & Third-Party Repos
+trellis_src/
+redis/
+redis.zip
+dump.rdb
+
+# Frontend
 frontend/node_modules/
 frontend/dist/
-trellis_src/
-*.egg-info/
+
+# OS / Output files
 .DS_Store
 Thumbs.db
 *.ply
