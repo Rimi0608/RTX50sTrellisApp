@@ -180,8 +180,17 @@ Set `MODEL_CACHE_DIR` to a fast drive and ensure internet access.
 
 ## Cleanup & Freeing Disk Space
 
-Due to the size of 3D machine learning models and generated outputs, this project can consume a large amount of disk space (10GB+). If you need to free up storage, you can safely delete the contents of the following directories:
+You can automatically clean up all installed dependencies, build artifacts, models, and runtime files created by the installation script by running:
+```bat
+# Windows
+scripts\clean.bat
+```
+```bash
+# Linux / WSL
+./scripts/clean.sh
+```
 
+Alternatively, you can manually delete specific directories if you only want to clear partial space:
 - `model_cache/`: Contains downloaded Hugging Face models and ONNX files (~4-5GB). The app will automatically redownload them on the next run.
 - `outputs/` & `inputs/`: Contains all user-uploaded images and generated 3D meshes (OBJ/GLB files).
 - `logs/`: Contains API and Celery logs.

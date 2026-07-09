@@ -7,11 +7,15 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+build/
+dist/
 
-# Environment / Config
+# Environment / IDE Config
 .env
 .env.*
 !.env.example
+.vscode/
+.idea/
 
 # Database
 *.db
@@ -25,17 +29,20 @@ model_cache/
 logs/
 *.log
 
-# Dependencies & Third-Party Repos
+# Third-Party Source Repos & Binaries
 trellis_src/
+spconv_repo/
 redis/
+redis_bin/
 redis.zip
 dump.rdb
 
 # Frontend
 frontend/node_modules/
 frontend/dist/
+frontend/.vite/
 
-# OS / Output files
+# OS / Generated 3D Asset Files
 .DS_Store
 Thumbs.db
 *.ply
