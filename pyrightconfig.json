@@ -1,0 +1,7 @@
+{
+    "extraPaths": [
+        "trellis_src",
+        "kaolin",
+        "."
+    ]
+}

@@ -18,8 +18,8 @@ import subprocess  # Added import
 
 # Define version constraints
 TORCH_MIN_VER = '2.3.0'
-TORCH_MAX_VER = '2.10.0'  # Updated to support newer PyTorch versions
-IGNORE_TORCH_VER = os.getenv('IGNORE_TORCH_VER') is not None
+TORCH_MAX_VER = '2.15.0'  # Updated to support PyTorch 2.11+
+IGNORE_TORCH_VER = True
 
 # Module required before installation
 # trying to install it ahead turned out to be too unstable

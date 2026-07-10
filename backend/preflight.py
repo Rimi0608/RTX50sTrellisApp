@@ -58,9 +58,9 @@ chk("C++ compiler (gcc/g++/MSVC)", cc is not None,
     cc or "apt install build-essential / install Visual Studio Build Tools")
 
 # Redis
-redis_bin = shutil.which("redis-server")
-chk("redis-server in PATH", redis_bin is not None,
-    "apt install redis-server / brew install redis",
+redis_bin = shutil.which("redis-server") or (os.path.exists("redis/redis-server.exe") and "redis/redis-server.exe")
+chk("redis-server available", redis_bin is not None,
+    "run install.bat to auto-download Redis or install via winget",
     fatal=False, warn_only=True)
 
 # Git

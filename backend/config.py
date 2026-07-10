@@ -14,9 +14,16 @@ except ImportError:
 import torch
 
 
+ROOT_DIR = Path(__file__).resolve().parent.parent
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", case_sensitive=False, protected_namespaces=('settings_',)
+        env_file=str(ROOT_DIR / ".env"),
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        protected_namespaces=('settings_',),
+        extra="ignore",
     )
 
     # App
@@ -60,11 +67,11 @@ class Settings(BaseSettings):
     max_image_dim: int = 2048
     allowed_mime_types: List[str] = ["image/jpeg", "image/png", "image/webp"]
 
-    # Storage paths
-    output_dir: Path = Path("./outputs")
-    input_dir: Path = Path("./inputs")
-    db_path: Path = Path("./trellis.db")
-    model_cache_dir: Path = Path("./model_cache")
+    # Storage paths (strictly self-contained inside project root)
+    output_dir: Path = ROOT_DIR / "outputs"
+    input_dir: Path = ROOT_DIR / "inputs"
+    db_path: Path = ROOT_DIR / "trellis.db"
+    model_cache_dir: Path = ROOT_DIR / "model_cache"
 
     # Redis / Celery
     redis_url: str = "redis://localhost:6379/0"

@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from fastapi import WebSocket
 
 from backend.config import settings
@@ -14,6 +14,7 @@ class ConnectionManager:
     def __init__(self):
         self.active_connections: dict[str, list[WebSocket]] = {}
         self.task_states: dict[str, dict] = {}
+        self.loop = None
 
     async def connect(self, websocket: WebSocket, task_id: str):
         await websocket.accept()
@@ -33,11 +34,14 @@ class ConnectionManager:
     def broadcast_sync(self, task_id: str, message: dict):
         """Called from the synchronous GPU generation thread, safely pushes to the async event loop."""
         self.task_states[task_id] = message
-        try:
-            loop = asyncio.get_running_loop()
-            loop.create_task(self._broadcast_async(task_id, message))
-        except RuntimeError:
-            pass
+        if self.loop is not None and self.loop.is_running():
+            asyncio.run_coroutine_threadsafe(self._broadcast_async(task_id, message), self.loop)
+        else:
+            try:
+                loop = asyncio.get_running_loop()
+                loop.create_task(self._broadcast_async(task_id, message))
+            except RuntimeError:
+                pass
 
     async def _broadcast_async(self, task_id: str, message: dict):
         if task_id in self.active_connections:
@@ -63,7 +67,7 @@ def _update_db(task_id: str, **kwargs) -> None:
         for k, v in kwargs.items():
             if hasattr(task, k):
                 setattr(task, k, v)
-        task.updated_at = datetime.utcnow()
+        task.updated_at = datetime.now(timezone.utc)
         db.commit()
     except Exception as exc:
         logger.error(f"DB update failed: {exc}")
@@ -71,7 +75,19 @@ def _update_db(task_id: str, **kwargs) -> None:
     finally:
         db.close()
 
-def generate_3d_sync(task_id: str, input_image_path: str, quality: str, seed: int, texture_prompt: str = None, texture_resolution: int = 1024):
+def generate_3d_sync(
+    task_id: str, 
+    input_image_paths: list[str], 
+    quality: str, 
+    seed: int, 
+    texture_prompt: str = None, 
+    texture_resolution: int = 1024,
+    ss_steps: int = 12,
+    ss_cfg: float = 7.5,
+    slat_steps: int = 12,
+    slat_cfg: float = 3.0,
+    multi_image_mode: str = "stochastic"
+):
     from backend.pipeline.trellis_runner import get_runner
     from backend.pipeline.postprocess import export_mesh
     from PIL import Image
@@ -91,20 +107,32 @@ def generate_3d_sync(task_id: str, input_image_path: str, quality: str, seed: in
         _update_db(task_id, status=TaskStatus.RUNNING)
         manager.broadcast_sync(task_id, {"task_id": task_id, "type": "stage_start", "stage": "preprocessing"})
 
-        rgba = Image.open(input_image_path).convert("RGBA")
+        images = [Image.open(p).convert("RGBA") for p in input_image_paths]
 
         if quality == "draft":
-            settings.slat_steps = 6
-            settings.sparse_resolution = 48
+            ss_steps = 6
+            slat_steps = 6
         elif quality == "high":
-            settings.slat_steps = 20
-            settings.sparse_resolution = 64
+            ss_steps = 20
+            slat_steps = 20
+        elif quality == "ultra":
+            ss_steps = 30
+            slat_steps = 30
 
         t_infer_start = time.time()
         manager.broadcast_sync(task_id, {"task_id": task_id, "type": "stage_start", "stage": "image_encoding", "stage_index": 3, "total_stages": 7})
 
         runner = get_runner()
-        result = runner.generate(rgba, progress_cb=progress_cb, seed=seed)
+        result = runner.generate(
+            images, 
+            progress_cb=progress_cb, 
+            seed=seed,
+            ss_steps=ss_steps,
+            ss_cfg=ss_cfg,
+            slat_steps=slat_steps,
+            slat_cfg=slat_cfg,
+            multi_image_mode=multi_image_mode
+        )
         stage_times["inference"] = round(time.time() - t_infer_start, 2)
         oom_degraded = result.get("oom_degraded", False)
 
@@ -162,6 +190,7 @@ def generate_3d_sync(task_id: str, input_image_path: str, quality: str, seed: in
 
 async def generation_worker():
     loop = asyncio.get_running_loop()
+    manager.loop = loop
     logger.info("Native FastAPI background worker started. Ready for GPU jobs.")
     while True:
         task_data = await task_queue.get()
@@ -171,11 +200,16 @@ async def generation_worker():
                 None,
                 generate_3d_sync,
                 task_data["task_id"],
-                task_data["input_image_path"],
+                task_data["input_image_paths"],
                 task_data["quality"],
                 task_data["seed"],
                 task_data.get("texture_prompt"),
-                task_data.get("texture_resolution", 1024)
+                task_data.get("texture_resolution", 1024),
+                task_data.get("ss_steps", 12),
+                task_data.get("ss_cfg", 7.5),
+                task_data.get("slat_steps", 12),
+                task_data.get("slat_cfg", 3.0),
+                task_data.get("multi_image_mode", "stochastic")
             )
         except Exception as e:
             logger.error(f"Worker unhandled exception: {e}")
