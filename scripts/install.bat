@@ -145,10 +145,12 @@ python -m pip install spconv-cu126 -q ^
 
 :: ── Phase 7: TRELLIS ──────────────────────────────────────────────────────────
 echo.
-echo [Phase 7] Cloning and installing TRELLIS...
-if exist "%ROOT%\trellis_src" rmdir /s /q "%ROOT%\trellis_src"
-git clone --recurse-submodules https://github.com/microsoft/TRELLIS.git "%ROOT%\trellis_src" -q
-echo [OK] TRELLIS cloned
+echo [Phase 7] Checking TRELLIS source...
+if not exist "%ROOT%\trellis_src" (
+  echo [WARN] trellis_src folder not found! Make sure it was downloaded with the repository.
+) else (
+  echo [OK] TRELLIS source found in repository
+)
 
 echo [Phase 7b] Verifying TRELLIS package...
 if exist "%ROOT%\trellis_src\trellis\__init__.py" (

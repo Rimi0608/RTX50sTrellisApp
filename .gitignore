@@ -30,7 +30,6 @@ logs/
 *.log
 
 # Third-Party Source Repos & Binaries
-trellis_src/
 spconv_repo/
 redis/
 redis_bin/
