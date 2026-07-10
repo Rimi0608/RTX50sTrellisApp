@@ -171,7 +171,7 @@ export default function App() {
       </div>
 
       {/* WebSocket listener for active task */}
-      {activeTaskId && tasks.find((t) => t.id === activeTaskId && t.status === "running") && (
+      {activeTaskId && tasks.find((t) => t.id === activeTaskId && t.status !== "done" && t.status !== "failed") && (
         <ActiveTaskWatcher taskId={activeTaskId} />
       )}
     </div>

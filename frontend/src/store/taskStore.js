@@ -26,12 +26,17 @@ export const useTaskStore = create((set, get) => ({
 
 export const useSettingsStore = create((set) => ({
   lowVramMode: false,
-  quality: "normal",      // draft | normal | high
+  quality: "normal",      // draft | normal | high | ultra | expert
   exportGlb: true,
   exportObj: true,
   seed: 42,
   texturePrompt: "",
   textureResolution: 1024,
+  ssSteps: 12,
+  ssCfg: 7.5,
+  slatSteps: 12,
+  slatCfg: 3.0,
+  multiImageMode: "stochastic",
 
   setSettings: (patch) => set((s) => ({ ...s, ...patch })),
 }));

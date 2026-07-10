@@ -1,64 +1,98 @@
 import React, { useCallback, useState } from "react";
-import { Upload, ImageIcon, AlertCircle } from "lucide-react";
+import { Upload, ImageIcon, AlertCircle, X } from "lucide-react";
 import { useSettingsStore, useTaskStore } from "../store/taskStore";
 
 const ACCEPT = ["image/jpeg", "image/png", "image/webp"];
 const MAX_MB  = 16;
+const MAX_FILES = 4;
 
 export default function DropZone({ onTaskCreated }) {
   const [dragging, setDragging]   = useState(false);
-  const [preview,  setPreview]    = useState(null);
-  const [file,     setFile]       = useState(null);
+  const [files,    setFiles]      = useState([]);
+  const [previews, setPreviews]   = useState([]);
   const [error,    setError]      = useState(null);
   const [loading,  setLoading]    = useState(false);
 
-  const { quality, seed, lowVramMode, texturePrompt, textureResolution } = useSettingsStore();
+  const { quality, seed, texturePrompt, textureResolution, ssSteps, ssCfg, slatSteps, slatCfg, multiImageMode } = useSettingsStore();
   const addTask = useTaskStore((s) => s.addTask);
   const setActive = useTaskStore((s) => s.setActive);
 
   const validate = (f) => {
-    if (!ACCEPT.includes(f.type))
-      return `File type not allowed: ${f.type}`;
-    if (f.size > MAX_MB * 1024 * 1024)
-      return `File too large (max ${MAX_MB} MB)`;
+    if (!ACCEPT.includes(f.type)) return `File type not allowed: ${f.type}`;
+    if (f.size > MAX_MB * 1024 * 1024) return `File too large (max ${MAX_MB} MB)`;
     return null;
   };
 
-  const loadFile = (f) => {
-    const err = validate(f);
+  const loadFiles = (newFiles) => {
+    const validFiles = [];
+    const validPreviews = [];
+    let err = null;
+
+    if (files.length + newFiles.length > MAX_FILES) {
+      setError(`Maximum ${MAX_FILES} reference images allowed.`);
+      return;
+    }
+
+    for (let f of newFiles) {
+      err = validate(f);
+      if (err) break;
+      validFiles.push(f);
+    }
+    
     if (err) { setError(err); return; }
     setError(null);
-    setFile(f);
-    const reader = new FileReader();
-    reader.onload = (e) => setPreview(e.target.result);
-    reader.readAsDataURL(f);
+
+    Promise.all(validFiles.map(f => new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (e) => resolve(e.target.result);
+      reader.readAsDataURL(f);
+    }))).then(res => {
+      setFiles(prev => [...prev, ...validFiles]);
+      setPreviews(prev => [...prev, ...res]);
+    });
   };
 
   const onDrop = useCallback((e) => {
     e.preventDefault();
     setDragging(false);
-    const f = e.dataTransfer.files[0];
-    if (f) loadFile(f);
-  }, []);
+    if (e.dataTransfer.files?.length) {
+      loadFiles(Array.from(e.dataTransfer.files));
+    }
+  }, [files]);
 
   const onInputChange = (e) => {
-    const f = e.target.files[0];
-    if (f) loadFile(f);
+    if (e.target.files?.length) {
+      loadFiles(Array.from(e.target.files));
+    }
+    e.target.value = '';
+  };
+
+  const removeFile = (idx) => {
+    setFiles(prev => prev.filter((_, i) => i !== idx));
+    setPreviews(prev => prev.filter((_, i) => i !== idx));
   };
 
   const submit = async () => {
-    if (!file) return;
+    if (files.length === 0) return;
     setLoading(true);
     setError(null);
 
     const fd = new FormData();
-    fd.append("file", file);
-    fd.append("quality", lowVramMode ? "draft" : quality);
-    fd.append("seed", seed);
+    files.forEach(f => fd.append("files", f));
+    fd.append("quality", quality || "normal");
+    fd.append("seed", String(seed ?? 42));
+    
+    // Always send texture_resolution (backend has default but be explicit)
+    fd.append("texture_resolution", String(textureResolution ?? 1024));
     if (texturePrompt) {
       fd.append("texture_prompt", texturePrompt);
-      fd.append("texture_resolution", textureResolution);
     }
+
+    fd.append("ss_steps", String(ssSteps ?? 12));
+    fd.append("ss_cfg", String(ssCfg ?? 7.5));
+    fd.append("slat_steps", String(slatSteps ?? 12));
+    fd.append("slat_cfg", String(slatCfg ?? 3.0));
+    fd.append("multi_image_mode", multiImageMode || "stochastic");
 
     try {
       const res = await fetch("/api/generate", { method: "POST", body: fd });
@@ -70,18 +104,17 @@ export default function DropZone({ onTaskCreated }) {
         status: data.cached ? "done" : "queued",
         progress: 0,
         stage: null,
-        quality: lowVramMode ? "draft" : quality,
+        quality: quality,
         cached: data.cached,
-        fileName: file.name,
-        previewUrl: preview,
+        fileName: files[0].name + (files.length > 1 ? ` (+${files.length-1})` : ''),
+        previewUrl: previews[0],
       };
       addTask(newTask);
       setActive(data.task_id);
       onTaskCreated?.(data.task_id, data.cached);
 
-      // Reset
-      setFile(null);
-      setPreview(null);
+      setFiles([]);
+      setPreviews([]);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -91,67 +124,72 @@ export default function DropZone({ onTaskCreated }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      {/* Drop area */}
-      <label
-        onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={onDrop}
-        style={{
-          border: `2px dashed ${dragging ? "#818cf8" : preview ? "#4f46e5" : "#2d2d3d"}`,
-          borderRadius: 16,
-          background: dragging ? "#1e1e2e" : preview ? "#13131a" : "#111118",
-          cursor: "pointer",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          minHeight: 220,
-          position: "relative",
-          overflow: "hidden",
-          transition: "all .2s",
-        }}
-      >
-        <input
-          type="file"
-          accept={ACCEPT.join(",")}
-          onChange={onInputChange}
-          style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }}
-        />
-
-        {preview ? (
-          <>
-            <img
-              src={preview}
-              alt="preview"
-              style={{
-                maxHeight: 180, maxWidth: "100%", borderRadius: 8,
-                objectFit: "contain", filter: "drop-shadow(0 4px 24px #0008)"
-              }}
-            />
-            <p style={{ marginTop: 10, fontSize: 12, color: "#6366f1" }}>
-              {file?.name} — click to change
-            </p>
-          </>
-        ) : (
-          <>
-            <div style={{
-              width: 56, height: 56, borderRadius: 14,
-              background: "#1e1e2e", display: "flex",
-              alignItems: "center", justifyContent: "center", marginBottom: 12,
-            }}>
-              {dragging
-                ? <ImageIcon size={26} color="#818cf8" />
-                : <Upload size={26} color="#4f46e5" />}
+      {/* Thumbnails Row */}
+      {previews.length > 0 && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+          {previews.map((p, i) => (
+            <div key={i} style={{ position: "relative", width: 80, height: 80, borderRadius: 8, background: "#1a1a2e", border: i === 0 ? "2px solid #6366f1" : "1px solid #2d2d3d", overflow: "hidden" }}>
+              <img src={p} alt={`preview ${i}`} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+              <button onClick={() => removeFile(i)} style={{ position: "absolute", top: 2, right: 2, background: "rgba(0,0,0,0.6)", border: "none", color: "#fff", borderRadius: "50%", padding: 2, cursor: "pointer" }}>
+                <X size={12} />
+              </button>
+              {i === 0 && <span style={{ position: "absolute", bottom: 0, left: 0, width: "100%", background: "rgba(99,102,241,0.9)", color: "#fff", fontSize: 9, textAlign: "center", padding: "2px 0" }}>Front</span>}
             </div>
-            <p style={{ fontWeight: 500, color: "#e2e8f0", fontSize: 15 }}>
-              {dragging ? "Drop it!" : "Drop image here"}
-            </p>
-            <p style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
-              PNG · JPG · WEBP · max {MAX_MB} MB
-            </p>
-          </>
-        )}
-      </label>
+          ))}
+          {previews.length < MAX_FILES && (
+            <label style={{ width: 80, height: 80, borderRadius: 8, border: "1px dashed #4f46e5", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", background: "#13131a", color: "#818cf8" }}>
+              <Upload size={20} />
+              <input type="file" multiple accept={ACCEPT.join(",")} onChange={onInputChange} style={{ display: "none" }} />
+            </label>
+          )}
+        </div>
+      )}
+
+      {/* Main Drop Area */}
+      {previews.length === 0 && (
+        <label
+          onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={onDrop}
+          style={{
+            border: `2px dashed ${dragging ? "#818cf8" : "#2d2d3d"}`,
+            borderRadius: 16,
+            background: dragging ? "#1e1e2e" : "#111118",
+            cursor: "pointer",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            minHeight: 220,
+            position: "relative",
+            overflow: "hidden",
+            transition: "all .2s",
+          }}
+        >
+          <input
+            type="file"
+            multiple
+            accept={ACCEPT.join(",")}
+            onChange={onInputChange}
+            style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }}
+          />
+          <div style={{
+            width: 56, height: 56, borderRadius: 14,
+            background: "#1e1e2e", display: "flex",
+            alignItems: "center", justifyContent: "center", marginBottom: 12,
+          }}>
+            {dragging
+              ? <ImageIcon size={26} color="#818cf8" />
+              : <Upload size={26} color="#4f46e5" />}
+          </div>
+          <p style={{ fontWeight: 500, color: "#e2e8f0", fontSize: 15 }}>
+            {dragging ? "Drop it!" : "Drop Front/Side images"}
+          </p>
+          <p style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+            Up to {MAX_FILES} views (PNG, JPG, WEBP)
+          </p>
+        </label>
+      )}
 
       {/* Error */}
       {error && (
@@ -166,7 +204,7 @@ export default function DropZone({ onTaskCreated }) {
       )}
 
       {/* Submit */}
-      {file && !loading && (
+      {files.length > 0 && !loading && (
         <button onClick={submit} style={{
           background: "linear-gradient(135deg, #4f46e5, #6366f1)",
           border: "none", borderRadius: 10, padding: "12px 0",
@@ -176,7 +214,7 @@ export default function DropZone({ onTaskCreated }) {
           onMouseOver={(e) => e.target.style.opacity = ".85"}
           onMouseOut={(e) => e.target.style.opacity = "1"}
         >
-          Generate 3D Model →
+          Generate 3D Model ({files.length} views) →
         </button>
       )}
 

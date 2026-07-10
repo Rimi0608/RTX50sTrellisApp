@@ -71,10 +71,16 @@ app = FastAPI(
     redoc_url="/api/redoc",
 )
 
-# CORS — allow Vite dev server
+# CORS — allow Vite dev server and local hosting
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.frontend_origin, "http://localhost:3000"],
+    allow_origins=[
+        settings.frontend_origin, 
+        "http://localhost:3000",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000"
+    ],
+    allow_origin_regex=".*",  # Allow all for local dev without triggering credentials assertion
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -82,6 +88,12 @@ app.add_middleware(
 
 # API routes
 app.include_router(router, prefix="/api")
+
+# Fallback WebSocket route for older frontend builds
+from backend.api.routes import task_websocket
+@app.websocket("/ws/{task_id}")
+async def task_websocket_fallback(websocket, task_id: str):
+    await task_websocket(websocket, task_id)
 
 # Serve React build from /frontend/dist (production)
 FRONTEND_DIST = Path(__file__).parent.parent / "frontend" / "dist"

@@ -7,7 +7,7 @@ import json
 import logging
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import Optional, List
 
 from fastapi import (
     APIRouter, BackgroundTasks, Depends, File, Form,
@@ -46,23 +46,50 @@ async def health():
 # ── Generate ──────────────────────────────────────────────────────────────────
 @router.post("/generate", response_model=GenerateResponse)
 async def generate(
-    file: UploadFile = File(...),
-    quality: str = Form("normal"),
-    seed: int = Form(42),
-    texture_prompt: Optional[str] = Form(None),
-    texture_resolution: int = Form(1024),
+    files: List[UploadFile] = File(default=[]),
+    file: Optional[UploadFile] = File(default=None),
+    quality: str = Form(default="normal"),
+    seed: int = Form(default=42),
+    texture_prompt: Optional[str] = Form(default=None),
+    texture_resolution: int = Form(default=1024),
+    ss_steps: int = Form(default=12),
+    ss_cfg: float = Form(default=7.5),
+    slat_steps: int = Form(default=12),
+    slat_cfg: float = Form(default=3.0),
+    multi_image_mode: str = Form(default="stochastic"),
     db: Session = Depends(get_db),
 ):
-    if quality not in ("draft", "normal", "high"):
-        raise HTTPException(400, "quality must be draft | normal | high")
+    logger.info(f"Generate request: quality={quality}, seed={seed}, ss_steps={ss_steps}, "
+                f"ss_cfg={ss_cfg}, slat_steps={slat_steps}, slat_cfg={slat_cfg}, "
+                f"multi_image_mode={multi_image_mode}, files={len(files)}, "
+                f"file={'yes' if file else 'no'}")
 
-    # Read and validate file
-    file_bytes = await file.read()
-    try:
-        rgba, file_hash, meta = preprocess(file_bytes, file.filename or "upload.png",
-                                           task_id := str(uuid.uuid4()))
-    except ValidationError as exc:
-        raise HTTPException(400, detail={"code": exc.code, "message": str(exc)})
+    if quality not in ("draft", "normal", "high", "ultra", "expert"):
+        raise HTTPException(400, "quality must be draft | normal | high | ultra | expert")
+
+    # Consolidate: prefer 'files' list; fall back to single 'file' for backward compat
+    active_files = [f for f in files if f and f.filename] if files else []
+    if not active_files and file and file.filename:
+        active_files = [file]
+    if not active_files:
+        raise HTTPException(400, "No image files uploaded")
+
+    task_id = str(uuid.uuid4())
+    metas = []
+    input_paths = []
+    file_hashes = []
+    for i, f in enumerate(active_files):
+        f_bytes = await f.read()
+        try:
+            rgba, f_hash, meta = preprocess(f_bytes, f.filename or "upload.png", f"{task_id}_{i}")
+            metas.append(meta)
+            input_paths.append(meta["input_path"])
+            file_hashes.append(f_hash)
+        except ValidationError as exc:
+            raise HTTPException(400, detail={"code": exc.code, "message": str(exc)})
+
+    file_hash = file_hashes[0]
+    meta = metas[0]
 
     # Deduplication check
     existing = (
@@ -75,7 +102,7 @@ async def generate(
         logger.info(f"Dedup hit for hash {file_hash[:12]}… → task {existing.id}")
         return GenerateResponse(
             task_id=existing.id, queue_position=0, cached=True,
-            message="Returning cached result for identical image"
+            message="Returning cached result for identical primary image"
         )
 
     # Create DB record
@@ -93,11 +120,16 @@ async def generate(
     queue_depth = task_queue.qsize()
     await task_queue.put({
         "task_id": task_id,
-        "input_image_path": meta["input_path"],
+        "input_image_paths": input_paths,
         "quality": quality,
         "seed": seed,
         "texture_prompt": texture_prompt,
-        "texture_resolution": texture_resolution
+        "texture_resolution": texture_resolution,
+        "ss_steps": ss_steps,
+        "ss_cfg": ss_cfg,
+        "slat_steps": slat_steps,
+        "slat_cfg": slat_cfg,
+        "multi_image_mode": multi_image_mode
     })
 
     return GenerateResponse(task_id=task_id, queue_position=queue_depth)
@@ -168,7 +200,7 @@ def download_obj(task_id: str, db: Session = Depends(get_db)):
     task = db.query(Task).filter(Task.id == task_id).first()
     if not task:
         raise HTTPException(404, "Task not found")
-    return _serve_file(task.obj_path, "application/zip", f"{task_id}.obj")
+    return _serve_file(task.obj_path, "text/plain", f"{task_id}.obj")
 
 
 @router.get("/download/{task_id}/thumbnail")
@@ -197,7 +229,11 @@ def get_settings():
 
 @router.post("/settings")
 def update_settings(payload: SettingsPayload):
-    for field, value in payload.model_dump(exclude_none=True).items():
+    data = payload.model_dump(exclude_none=True)
+    # Map 'guidance_scale' → 'slat_cfg' since that's the actual config field name
+    if "guidance_scale" in data:
+        data["slat_cfg"] = data.pop("guidance_scale")
+    for field, value in data.items():
         if hasattr(settings, field):
             setattr(settings, field, value)
     return get_settings()
@@ -218,3 +254,6 @@ async def task_websocket(websocket: WebSocket, task_id: str):
     except WebSocketDisconnect:
         manager.disconnect(websocket, task_id)
         logger.info(f"WebSocket disconnected: {task_id}")
+    except Exception as exc:
+        manager.disconnect(websocket, task_id)
+        logger.warning(f"WebSocket error for {task_id}: {exc}")

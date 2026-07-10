@@ -42,6 +42,17 @@ class ValidationError(ValueError):
         super().__init__(message)
 
 
+def _sniff_image_type(data: bytes) -> str | None:
+    """Detect image type from magic bytes. Returns 'jpeg', 'png', 'webp', or None."""
+    if data[:3] == b'\xff\xd8\xff':
+        return "jpeg"
+    if data[:8] == b'\x89PNG\r\n\x1a\n':
+        return "png"
+    if data[:4] == b'RIFF' and data[8:12] == b'WEBP':
+        return "webp"
+    return None
+
+
 def validate_and_load(file_bytes: bytes, filename: str) -> Image.Image:
     """
     Validate upload: size, MIME type, decodable image.
@@ -58,9 +69,8 @@ def validate_and_load(file_bytes: bytes, filename: str) -> Image.Image:
     # MIME type check (from content, not filename)
     mime, _ = mimetypes.guess_type(filename)
     if mime not in settings.allowed_mime_types:
-        # Also try sniffing from bytes
-        import imghdr
-        kind = imghdr.what(None, h=file_bytes)
+        # Sniff from magic bytes (imghdr removed in Python 3.13)
+        kind = _sniff_image_type(file_bytes)
         mime = {"jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp"}.get(kind or "", mime or "")
         if mime not in settings.allowed_mime_types:
             raise ValidationError("INVALID_TYPE", f"File type not allowed: {mime}")
